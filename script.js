@@ -2146,11 +2146,48 @@ function refreshMasterData() {
   }
 }
 
+// ========================================
+// CLOSE MASTER DATA MODAL (FIXED)
+// ========================================
+function closeMasterDataModal() {
+  // Tutup modal utama
+  const overlay = document.getElementById('mdModalOverlay');
+  if (overlay) {
+    overlay.classList.remove('active');
+    setTimeout(() => overlay.remove(), 300);
+  }
+
+  // Bersihkan camera modal + stop stream kamera
+  const cameraModal = document.getElementById('cameraModalOverlay');
+  if (cameraModal) {
+    const video = document.getElementById('cameraVideo');
+    if (video && video.srcObject) {
+      try {
+        video.srcObject.getTracks().forEach(track => track.stop());
+      } catch (e) {}
+    }
+    cameraModal.remove();
+  }
+
+  // Reset variabel gambar
+  window.mdUploadedImage = null;
+}
+
 function openMasterDataModal(editId = null) {
   // 🔒 Proteksi ganda
   if (!checkAdminAccess()) {
     Notification.error('Hanya admin yang dapat mengelola data barang!', { duration: 3000 });
     return;
+  }
+
+  // Bersihkan sisa camera modal sebelumnya (mencegah ID duplikat)
+  const oldCamera = document.getElementById('cameraModalOverlay');
+  if (oldCamera) {
+    const oldVideo = document.getElementById('cameraVideo');
+    if (oldVideo && oldVideo.srcObject) {
+      try { oldVideo.srcObject.getTracks().forEach(t => t.stop()); } catch(e) {}
+    }
+    oldCamera.remove();
   }
 
   masterDataState.editingId = editId;
@@ -2364,6 +2401,7 @@ function setupImageUploadHandlers() {
       }
       
       uploadedFile = file;
+      window.mdUploadedImage = file; // FIXED: simpan ke global juga
       
       // Preview gambar
       const reader = new FileReader();
@@ -2386,6 +2424,7 @@ function setupImageUploadHandlers() {
   // Handle remove image
   function removeImage() {
     uploadedFile = null;
+    window.mdUploadedImage = null; // FIXED
     previewArea.innerHTML = `
       <div class="upload-placeholder">
         <i data-lucide="image-plus" class="w-12 h-12"></i>
@@ -2446,27 +2485,55 @@ function setupImageUploadHandlers() {
       // Re-attach remove button event
       document.getElementById('removeImageBtn')?.addEventListener('click', removeImage);
       
+      // FIXED: simpan URL ke global
+      window.mdUploadedImage = url;
+      uploadedFile = null;
+      
       Notification.success('URL gambar berhasil diterapkan', { duration: 2000 });
     });
   }
   
   // Store uploaded file in global scope for save function
   window.mdUploadedImage = uploadedFile;
+
+  // FIXED: Prioritaskan hasil kamera / upload, lalu URL, lalu preview
   window.mdGetImageData = function() {
-    const urlInput = document.getElementById('mdImageUrl');
-    const previewImg = previewArea.querySelector('.preview-image');
-    
+    // 1. Hasil kamera (dataURL string) atau file upload terbaru
+    if (window.mdUploadedImage) {
+      if (typeof window.mdUploadedImage === 'string') {
+        // Hasil dari kamera (dataURL)
+        return Promise.resolve(window.mdUploadedImage);
+      }
+      if (window.mdUploadedImage instanceof File) {
+        return new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = (e) => resolve(e.target.result);
+          reader.readAsDataURL(window.mdUploadedImage);
+        });
+      }
+    }
+
+    // 2. Fallback ke local uploadedFile (dari file input)
     if (uploadedFile) {
       return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = (e) => resolve(e.target.result);
         reader.readAsDataURL(uploadedFile);
       });
-    } else if (urlInput && urlInput.value.trim()) {
+    }
+
+    // 3. Fallback ke URL input
+    const urlInput = document.getElementById('mdImageUrl');
+    if (urlInput && urlInput.value.trim()) {
       return Promise.resolve(urlInput.value.trim());
-    } else if (previewImg && previewImg.src) {
+    }
+
+    // 4. Fallback ke preview yang sedang tampil
+    const previewImg = document.querySelector('#imagePreviewArea .preview-image');
+    if (previewImg && previewImg.src && !previewImg.src.includes('data:image/svg')) {
       return Promise.resolve(previewImg.src);
     }
+
     return Promise.resolve('');
   };
 }
