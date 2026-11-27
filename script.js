@@ -2744,8 +2744,18 @@ async function saveMasterData() {
         hargaBeli, harga: hargaJual,
         stok, image
       };
-      // ✅ SYNC KE CLOUD
-      await ProductAPI.update(mockProducts[idx]);
+
+      // 1. Simpan ke cache lokal dulu (agar tidak hilang saat refresh)
+      if (typeof LocalCache !== 'undefined') LocalCache.save('products', mockProducts);
+
+      // 2. Sync ke cloud di background
+      ProductAPI.update(mockProducts[idx])
+        .then(() => console.log('✅ Produk berhasil di-update ke cloud'))
+        .catch(err => {
+          console.error('❌ Gagal update ke cloud:', err.message);
+          Notification.warning('Data tersimpan lokal, tapi gagal sync ke cloud. Cek koneksi / Apps Script.', { duration: 5000 });
+        });
+
       showCartFeedback(`✅ Barang "${nama}" berhasil diupdate`);
     }
   } else {
@@ -2753,8 +2763,18 @@ async function saveMasterData() {
     const newId = mockProducts.length > 0 ? Math.max(...mockProducts.map(p => p.id)) + 1 : 1;
     const newProduct = { id: newId, kode, nama, kategori, tanggal, hargaBeli, harga: hargaJual, stok, image };
     mockProducts.push(newProduct);
-    // ✅ SYNC KE CLOUD
-    await ProductAPI.save(newProduct);
+
+    // 1. Simpan ke cache lokal dulu
+    if (typeof LocalCache !== 'undefined') LocalCache.save('products', mockProducts);
+
+    // 2. Sync ke cloud di background
+    ProductAPI.save(newProduct)
+      .then(() => console.log('✅ Produk baru berhasil disimpan ke cloud'))
+      .catch(err => {
+        console.error('❌ Gagal simpan ke cloud:', err.message);
+        Notification.warning('Data tersimpan lokal, tapi gagal sync ke cloud. Cek koneksi / Apps Script.', { duration: 5000 });
+      });
+
     showCartFeedback(`✅ Barang "${nama}" berhasil ditambahkan`);
   }
 
@@ -2773,10 +2793,14 @@ async function deleteMasterData(id) {
   
   // ✅ UPDATE LOKAL & UI SECARA INSTAN
   mockProducts = mockProducts.filter(p => p.id !== id);
+
+  // Simpan ke cache lokal agar tidak muncul lagi setelah refresh
+  if (typeof LocalCache !== 'undefined') LocalCache.save('products', mockProducts);
+
   refreshMasterData();
   showCartFeedback(`✅ Barang "${product.nama}" telah dihapus`);
   
-  // ✅ SYNC KE CLOUD DI BACKGROUND (Tanpa await)
+  // ✅ SYNC KE CLOUD DI BACKGROUND
   ProductAPI.delete(id).catch(err => console.warn('Gagal hapus dari cloud:', err));
 }
 
@@ -5265,6 +5289,11 @@ async function initApp() {
     loadAuthSession();
     loadSettingsFromStorage();
     renderDecoratorLine();
+
+    // ✅ Load cache lokal SEBELUM render (agar data edit terakhir tidak hilang saat refresh)
+    if (typeof LocalCache !== 'undefined') {
+      LocalCache.loadAll();
+    }
 
     // ✅ RENDER UI SECARA INSTAN (Tanpa menunggu data dari cloud)
     renderBottomNav(); 
