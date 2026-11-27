@@ -2471,9 +2471,8 @@ function setupImageUploadHandlers() {
   };
 }
 
-
 // ========================================
-// CAMERA HANDLERS
+// CAMERA HANDLERS (Master Data)
 // ========================================
 function setupCameraHandlers() {
   const cameraBtn = document.getElementById('cameraBtn');
@@ -2485,27 +2484,43 @@ function setupCameraHandlers() {
   const cameraRetakeBtn = document.getElementById('cameraRetakeBtn');
   const cameraSaveBtn = document.getElementById('cameraSaveBtn');
   const cameraCancelBtn = document.getElementById('cameraCancelBtn');
-  
+
   let stream = null;
   let capturedImage = null;
-  
-  // Open camera
+
+  // Helper: tutup kamera & stop stream
+  const closeCamera = () => {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+    if (cameraModal) cameraModal.style.display = 'none';
+    capturedImage = null;
+
+    // Reset tampilan
+    if (cameraVideo) cameraVideo.style.display = 'block';
+    if (cameraCanvas) cameraCanvas.style.display = 'none';
+    if (cameraCaptureBtn) cameraCaptureBtn.style.display = 'flex';
+    if (cameraRetakeBtn) cameraRetakeBtn.style.display = 'none';
+    if (cameraSaveBtn) cameraSaveBtn.style.display = 'none';
+  };
+
+  // Buka kamera
   if (cameraBtn) {
     cameraBtn.addEventListener('click', async () => {
       try {
-        // Request camera access
-        stream = await navigator.mediaDevices.getUserMedia({ 
-          video: { 
-            facingMode: 'environment', // Use back camera on mobile
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'environment', // kamera belakang di mobile
             width: { ideal: 1920 },
             height: { ideal: 1080 }
-          }, 
-          audio: false 
+          },
+          audio: false
         });
-        
+
         cameraVideo.srcObject = stream;
         cameraModal.style.display = 'flex';
-        
+
         // Reset state
         capturedImage = null;
         cameraVideo.style.display = 'block';
@@ -2513,46 +2528,33 @@ function setupCameraHandlers() {
         cameraCaptureBtn.style.display = 'flex';
         cameraRetakeBtn.style.display = 'none';
         cameraSaveBtn.style.display = 'none';
-        
       } catch (err) {
-        console.error('Camera error:', err);
-        Notification.error('Tidak dapat mengakses kamera. Pastikan izin kamera telah diberikan.', { 
-          duration: 5000 
+        console.error('Gagal mengakses kamera:', err);
+        Notification.error('Tidak dapat mengakses kamera. Pastikan izin kamera telah diberikan.', {
+          duration: 5000
         });
       }
     });
   }
-  
-  // Close camera
-  function closeCamera() {
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-      stream = null;
-    }
-    cameraModal.style.display = 'none';
-    capturedImage = null;
-  }
-  
+
+  // Tombol tutup
   if (cameraCloseBtn) cameraCloseBtn.addEventListener('click', closeCamera);
   if (cameraCancelBtn) cameraCancelBtn.addEventListener('click', closeCamera);
-  
-  // Capture image
+
+  // Ambil foto
   if (cameraCaptureBtn) {
     cameraCaptureBtn.addEventListener('click', () => {
       if (!stream) return;
-      
-      // Set canvas size to match video
+
       cameraCanvas.width = cameraVideo.videoWidth;
       cameraCanvas.height = cameraVideo.videoHeight;
-      
-      // Draw video frame to canvas
+
       const ctx = cameraCanvas.getContext('2d');
       ctx.drawImage(cameraVideo, 0, 0);
-      
-      // Convert to base64
+
       capturedImage = cameraCanvas.toDataURL('image/jpeg', 0.85);
-      
-      // Show captured image
+
+      // Tampilkan hasil capture
       cameraVideo.style.display = 'none';
       cameraCanvas.style.display = 'block';
       cameraCaptureBtn.style.display = 'none';
@@ -2560,8 +2562,8 @@ function setupCameraHandlers() {
       cameraSaveBtn.style.display = 'flex';
     });
   }
-  
-  // Retake
+
+  // Ulangi foto
   if (cameraRetakeBtn) {
     cameraRetakeBtn.addEventListener('click', () => {
       capturedImage = null;
@@ -2572,73 +2574,58 @@ function setupCameraHandlers() {
       cameraSaveBtn.style.display = 'none';
     });
   }
-  
-  // Save captured image
+
+  // Gunakan foto
   if (cameraSaveBtn) {
     cameraSaveBtn.addEventListener('click', () => {
       if (!capturedImage) return;
-      
-      // Update preview
+
       const previewArea = document.getElementById('imagePreviewArea');
-      previewArea.innerHTML = `
-        <img src="${capturedImage}" alt="Preview" class="preview-image" />
-        <button type="button" class="remove-image-btn" id="removeImageBtn">
-          <i data-lucide="trash-2" class="w-4 h-4"></i>
-        </button>
-      `;
-      
-      if (typeof lucide !== 'undefined') lucide.createIcons();
-      
-      // Re-attach remove button event
-      document.getElementById('removeImageBtn')?.addEventListener('click', () => {
-        const fileInput = document.getElementById('mdImageUpload');
-        const urlInput = document.getElementById('mdImageUrl');
-        const newPreviewArea = document.getElementById('imagePreviewArea');
-        
-        newPreviewArea.innerHTML = `
-          <div class="upload-placeholder">
-            <i data-lucide="image-plus" class="w-12 h-12"></i>
-            <p>Belum ada gambar</p>
-          </div>
+      if (previewArea) {
+        previewArea.innerHTML = `
+          <img src="${capturedImage}" alt="Preview" class="preview-image" />
+          <button type="button" class="remove-image-btn" id="removeImageBtn">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
         `;
-        
-        if (fileInput) fileInput.value = '';
-        if (urlInput) urlInput.value = '';
+
         if (typeof lucide !== 'undefined') lucide.createIcons();
-      });
-      
-      // Store captured image
+
+        // Re-attach event tombol hapus
+        document.getElementById('removeImageBtn')?.addEventListener('click', () => {
+          previewArea.innerHTML = `
+            <div class="upload-placeholder">
+              <i data-lucide="image-plus" class="w-12 h-12"></i>
+              <p>Belum ada gambar</p>
+            </div>
+          `;
+          if (typeof lucide !== 'undefined') lucide.createIcons();
+          window.mdUploadedImage = null;
+        });
+      }
+
+      // Simpan ke global agar bisa diambil saat saveMasterData
       window.mdUploadedImage = capturedImage;
-      
-      // Close camera
+
       closeCamera();
-      
       Notification.success('Foto berhasil diambil!', { duration: 2000 });
     });
   }
-  
-  // Close on overlay click
+
+  // Klik di luar modal → tutup
   if (cameraModal) {
     cameraModal.addEventListener('click', (e) => {
       if (e.target === cameraModal) closeCamera();
     });
   }
-  
-  // ESC to close
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && cameraModal.style.display === 'flex') {
+
+  // ESC untuk tutup
+  const escHandler = (e) => {
+    if (e.key === 'Escape' && cameraModal && cameraModal.style.display === 'flex') {
       closeCamera();
     }
-  });
-}
-
-function closeMasterDataModal() {
-  const overlay = document.getElementById('mdModalOverlay');
-  if (overlay) {
-    overlay.classList.remove('active');
-    setTimeout(() => overlay.remove(), 300);
-  }
-  masterDataState.editingId = null;
+  };
+  document.addEventListener('keydown', escHandler);
 }
 
 async function saveMasterData() {
