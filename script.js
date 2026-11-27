@@ -3214,6 +3214,8 @@ const formatRp = (angka) => {
 
  function parseIndoDate(dateStr) {
   if (!dateStr) return '';
+  if (typeof dateStr !== 'string') dateStr = String(dateStr);
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return dateStr.slice(0, 10);
   const months = { 'JANUARI': '01', 'FEBRUARI': '02', 'MARET': '03', 'APRIL': '04', 'MEI': '05', 'JUNI': '06', 'JULI': '07', 'AGUSTUS': '08', 'SEPTEMBER': '09', 'OKTOBER': '10', 'NOVEMBER': '11', 'DESEMBER': '12' };
   const parts = dateStr.split(' ');
   if (parts.length === 3) {
@@ -3235,6 +3237,28 @@ function parseIndoDateToTimestamp(dateStr) {
     if (!isNaN(d) && m !== undefined && !isNaN(y)) return new Date(y, m, d).getTime();
   }
   return 0;
+}
+
+function resizeBase64Image(base64Str, maxWidth = 300, quality = 0.6) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      let w = img.width;
+      let h = img.height;
+      if (w > maxWidth) {
+        h = Math.round((h * maxWidth) / w);
+        w = maxWidth;
+      }
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(base64Str);
+    img.src = base64Str;
+  });
 }
 
 let activeTab = 'penjualan';
@@ -3750,8 +3774,8 @@ function renderTabKasHarian() {
               <td class="px-2 py-2"></td>
             </tr>
             <tr class="bg-slate-100 font-bold border-t border-slate-300">
-              <!-- ✅ COLSPAN DIUBAH DARI 11 MENJADI 12 -->
-              <td colspan="12" class="px-2 py-2 text-right border-r border-slate-200">SALDO AKHIR</td>
+              
+              <td colspan="11" class="px-2 py-2 text-right border-r border-slate-200">SALDO AKHIR</td>
               <td class="px-2 py-2 text-right font-bold text-teal-700 bg-teal-50 text-sm border-r border-slate-200">${formatRp(saldoAkhir)}</td>
               <!-- ✅ CELL KOSONG DI TFOOT -->
               <td class="px-2 py-2"></td>
@@ -5133,18 +5157,17 @@ function setupRekapListeners() {
   });
 }
 
-// ========================================
-// EVENT LISTENERS TAMBAHAN UNTUK TOMBOL AKSI
-// ========================================
+  // ========================================
+  // EVENT LISTENERS TAMBAHAN UNTUK TOMBOL AKSI
+  // ========================================
 
-// --- Kas Harian ---
-function setupKasAksiListeners() {
-  document.querySelectorAll('[data-edit-kas]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const id = parseInt(btn.dataset.editKas);
-      Notification.info(`Fitur edit kas ID ${id} sedang dalam pengembangan.`, { duration: 2500 });
+  // --- Kas Harian ---
+  function setupKasAksiListeners() {
+    document.querySelectorAll('[data-edit-kas]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        openEditKasModal(parseInt(btn.dataset.editKas));
+      });
     });
-  });
 
   document.querySelectorAll('[data-delete-kas]').forEach(btn => {
     btn.addEventListener('click', () => deleteKas(parseInt(btn.dataset.deleteKas)));
@@ -5191,22 +5214,6 @@ async function deleteStok(sourceId, sourceType) {
   
   showCartFeedback('✅ Transaksi berhasil dihapus. Stok diperbarui.');
   if (activeTab === 'stok') refreshStokView();
-}
-
-// --- Rekap ---
-function setupRekapListeners() {
-  document.querySelectorAll('[data-edit-rekap-in]').forEach(btn => {
-    btn.addEventListener('click', () => Notification.info(`Fitur edit rekap penerimaan sedang dalam pengembangan.`, { duration: 2500 }));
-  });
-  document.querySelectorAll('[data-delete-rekap-in]').forEach(btn => {
-    btn.addEventListener('click', () => Notification.info(`Fitur hapus rekap penerimaan sedang dalam pengembangan.`, { duration: 2500 }));
-  });
-  document.querySelectorAll('[data-edit-rekap-out]').forEach(btn => {
-    btn.addEventListener('click', () => Notification.info(`Fitur edit rekap pengeluaran sedang dalam pengembangan.`, { duration: 2500 }));
-  });
-  document.querySelectorAll('[data-delete-rekap-out]').forEach(btn => {
-    btn.addEventListener('click', () => Notification.info(`Fitur hapus rekap pengeluaran sedang dalam pengembangan.`, { duration: 2500 }));
-  });
 }
 
 function renderDecoratorLine() {
