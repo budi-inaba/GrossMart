@@ -1,4 +1,32 @@
 // ========================================
+// DELETED RECORDS TRACKER (Mencegah data yang dihapus muncul lagi dari cloud)
+// ========================================
+const DeletedRecords = {
+    key: 'grossmart_deleted_records',
+    data: { products: [], sales: [], cashflow: [], rekap: [] },
+    init() {
+        try {
+            const saved = localStorage.getItem(this.key);
+            if (saved) this.data = JSON.parse(saved);
+        } catch (e) {}
+    },
+    mark(type, id) {
+        const strId = String(id);
+        if (!this.data[type].includes(strId)) {
+            this.data[type].push(strId);
+            // Batasi maksimal 200 ID per tipe agar localStorage tidak bengkak
+            if (this.data[type].length > 200) this.data[type].shift();
+            localStorage.setItem(this.key, JSON.stringify(this.data));
+        }
+    },
+    filter(type, arr) {
+        if (!arr || !Array.isArray(arr)) return arr;
+        return arr.filter(item => !this.data[type].includes(String(item.id)));
+    }
+};
+DeletedRecords.init();
+
+// ========================================
 // MOCK DATA
 // ========================================
 let mockPenjualan = [
@@ -158,26 +186,6 @@ const mockUsers = [
   { username: 'demo',  password: 'demo',    nama: 'User Demo',    role: 'Viewer' },
 ];
 
-// Load session dari localStorage saat aplikasi dimulai
-function loadAuthSession() {
-  try {
-    const saved = localStorage.getItem('grossmart_session');
-    if (saved) {
-      const session = JSON.parse(saved);
-      if (session && session.username) {
-        const user = mockUsers.find(u => u.username === session.username);
-        if (user) {
-          authState.isLoggedIn = true;
-          authState.user = user;
-          authState.rememberMe = true;
-        }
-      }
-    }
-  } catch (e) {
-    console.warn('Gagal memuat sesi:', e);
-  }
-}
-
 // ========================================
 // AUTH STATE (PERBAIKAN)
 // ========================================
@@ -212,9 +220,13 @@ function loadAuthSession() {
         const user = mockUsers.find(u => u.username === session.username);
         if (user) {
           authState.isLoggedIn = true;
-          // Perbaikan: Jangan simpan password di authState.user
-          authState.user = { username: user.username, nama: user.nama, role: user.role };
-          // Set rememberMe true hanya jika sesi berasal dari localStorage
+          // Jangan simpan password di authState.user
+          authState.user = { 
+            username: user.username, 
+            nama: user.nama, 
+            role: user.role 
+          };
+          // rememberMe true hanya jika sesi berasal dari localStorage
           authState.rememberMe = !!savedLocal; 
         }
       }
@@ -2697,20 +2709,21 @@ async function saveMasterData() {
 }
 
 async function deleteMasterData(id) {
-    const product = mockProducts.find(p => p.id === id);
-    if (!product) return;
-
-    if (!await CustomConfirm.show(`Hapus barang "${product.nama}" ?\nData yang dihapus tidak dapat dikembalikan.`, {
-        type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger'
-    })) return;
-
-    // ✅ HAPUS DI CLOUD DULU
-    await ProductAPI.delete(id);
-
-    // Jika berhasil, baru hapus di lokal
-    mockProducts = mockProducts.filter(p => p.id !== id);
-    Notification.success(`Barang "${product.nama}" telah dihapus`, { duration: 2500 });
-    refreshMasterData();
+  const product = mockProducts.find(p => p.id === id);
+  if (!product) return;
+  if (!await CustomConfirm.show(`Hapus barang "${product.nama}" ?\nData yang dihapus tidak dapat dikembalikan.`, {
+    type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger'
+  })) return;
+  
+  DeletedRecords.mark('products', id); 
+  
+  // ✅ UPDATE LOKAL & UI SECARA INSTAN
+  mockProducts = mockProducts.filter(p => p.id !== id);
+  refreshMasterData();
+  showCartFeedback(`✅ Barang "${product.nama}" telah dihapus`);
+  
+  // ✅ SYNC KE CLOUD DI BACKGROUND (Tanpa await)
+  ProductAPI.delete(id).catch(err => console.warn('Gagal hapus dari cloud:', err));
 }
 
 // ========================================
@@ -3451,6 +3464,11 @@ function stopDashboardClock() {
 }
 
 function renderTabPenjualan() {
+  // ✅ HITUNG TOTAL SECARA DINAMIS DARI DATA
+  const totalPenjualan = mockPenjualan.reduce((sum, item) => sum + (item.total || 0), 0);
+  const totalBeli      = mockPenjualan.reduce((sum, item) => sum + (item.totalBeli || 0), 0);
+  const totalUntung    = mockPenjualan.reduce((sum, item) => sum + (item.untung || 0), 0);
+
   return `
   <div class="space-y-4 pb-20 animate-tab">
     <!-- Header Laporan -->
@@ -3522,11 +3540,9 @@ function renderTabPenjualan() {
           <tfoot class="bg-teal-50 font-bold">
             <tr>
               <td colspan="6" class="px-2 py-1.5 text-right border-r border-slate-200">TOTAL</td>
-              <td class="px-2 py-1.5 text-right border-r border-slate-200">${formatRp(633000)}</td>
-              <td colspan="2" class="px-2 py-1.5 text-right border-r border-slate-200">${formatRp(578500)}</td>
-              <td class="px-2 py-1.5 text-right text-teal-700">${formatRp(54500)}</td>
-              <!-- ✅ CELL KOSONG DI TFOOT AGAR TABEL SEIMBANG -->
-              <td class="px-2 py-1.5"></td>
+              <td class="px-2 py-1.5 text-right border-r border-slate-200">${formatRp(totalPenjualan)}</td>
+              <td colspan="2" class="px-2 py-1.5 text-right border-r border-slate-200">${formatRp(totalBeli)}</td>
+              <td class="px-2 py-1.5 text-right text-teal-700">${formatRp(totalUntung)}</td>
             </tr>
           </tfoot>
         </table>
@@ -4353,21 +4369,50 @@ async function savePembelian() {
 function openEditSaleModal(id) {
   const item = mockPenjualan.find(p => p.id === id);
   if (!item) return;
+  
   const tglValue = parseIndoDate(item.tanggal) || item.tanggal;
-
+  
   const modalHtml = `
   <div class="md-modal-overlay active" id="editSaleModalOverlay">
     <div class="md-modal">
-      <div class="md-modal-header"><h3><i data-lucide="pencil"></i> Edit Transaksi Penjualan</h3><button class="md-modal-close" id="editSaleModalClose"><i data-lucide="x" class="w-5 h-5"></i></button></div>
+      <div class="md-modal-header">
+        <h3><i data-lucide="pencil"></i> Edit Transaksi Penjualan</h3>
+        <button class="md-modal-close" id="editSaleModalClose"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
       <div class="md-modal-body">
         <form id="editSaleForm">
           <div class="md-form-grid">
-            <div class="md-form-group"><label>Tanggal <span class="required">*</span></label><input type="date" id="editSaleTgl" value="${tglValue}" required /></div>
-            <div class="md-form-group"><label>Kode Barang <span class="required">*</span></label><input type="text" id="editSaleKode" value="${item.kode}" required /></div>
-            <div class="md-form-group full"><label>Nama Barang <span class="required">*</span></label><input type="text" id="editSaleNama" value="${item.nama}" required /></div>
-            <div class="md-form-group"><label>Jumlah <span class="required">*</span></label><input type="number" id="editSaleJml" value="${item.jumlah}" min="1" required /></div>
-            <div class="md-form-group"><label>Harga Jual <span class="required">*</span></label><input type="number" id="editSaleHarga" value="${item.harga}" min="0" required /></div>
-            <div class="md-form-group"><label>Harga Beli <span class="required">*</span></label><input type="number" id="editSaleHargaBeli" value="${item.hargaBeli}" min="0" required /></div>
+            <!-- Baris 1: Tanggal & Kode Barang -->
+            <div class="md-form-group">
+              <label>Tanggal <span class="required">*</span></label>
+              <input type="date" id="editSaleTgl" value="${tglValue}" required />
+            </div>
+            <div class="md-form-group">
+              <label>Kode Barang <span class="required">*</span></label>
+              <input type="text" id="editSaleKode" value="${item.kode}" required />
+            </div>
+            
+            <!-- Baris 2: Nama Barang (Full Width) -->
+            <div class="md-form-group full">
+              <label>Nama Barang <span class="required">*</span></label>
+              <input type="text" id="editSaleNama" value="${item.nama}" required />
+            </div>
+            
+            <!-- Baris 3: Jumlah & Harga Beli -->
+            <div class="md-form-group">
+              <label>Jumlah <span class="required">*</span></label>
+              <input type="number" id="editSaleJml" value="${item.jumlah}" min="1" required />
+            </div>
+            <div class="md-form-group">
+              <label>Harga Beli <span class="required">*</span></label>
+              <input type="number" id="editSaleHargaBeli" value="${item.hargaBeli}" min="0" required />
+            </div>
+            
+            <!-- Baris 4: Harga Jual (Full Width agar rapi, atau bisa dihapus class full jika ingin 2 kolom) -->
+            <div class="md-form-group full">
+              <label>Harga Jual <span class="required">*</span></label>
+              <input type="number" id="editSaleHarga" value="${item.harga}" min="0" required />
+            </div>
           </div>
         </form>
       </div>
@@ -4377,15 +4422,19 @@ function openEditSaleModal(id) {
       </div>
     </div>
   </div>`;
-  
+
   const wrapper = document.createElement('div');
   wrapper.innerHTML = modalHtml;
   document.body.appendChild(wrapper.firstElementChild);
+  
   if (typeof lucide !== 'undefined') lucide.createIcons();
-
+  
+  // Event Listeners
   document.getElementById('editSaleModalClose').addEventListener('click', closeEditSaleModal);
   document.getElementById('editSaleCancelBtn').addEventListener('click', closeEditSaleModal);
-  document.getElementById('editSaleModalOverlay').addEventListener('click', (e) => { if (e.target.id === 'editSaleModalOverlay') closeEditSaleModal(); });
+  document.getElementById('editSaleModalOverlay').addEventListener('click', (e) => { 
+    if (e.target.id === 'editSaleModalOverlay') closeEditSaleModal(); 
+  });
   document.getElementById('editSaleSaveBtn').addEventListener('click', () => saveEditSale(id));
 }
 
@@ -4425,11 +4474,16 @@ async function deleteSale(id) {
   if (!item) return;
   if (!await CustomConfirm.show(`Hapus transaksi "${item.nama}"?`, { type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger' })) return;
   
-  await SalesAPI.delete(id);
+  DeletedRecords.mark('sales', id); 
+  
+  // ✅ UPDATE LOKAL & UI SECARA INSTAN
   mockPenjualan = mockPenjualan.filter(p => p.id !== id);
-  Notification.success('Data penjualan berhasil dihapus', { duration: 2500 });
+  showCartFeedback('✅ Data penjualan berhasil dihapus');
   if (activeTab === 'penjualan') switchTab('penjualan');
   if (activeTab === 'stok') refreshStokView();
+  
+  // ✅ SYNC KE CLOUD DI BACKGROUND
+  SalesAPI.delete(id).catch(err => console.warn('Gagal hapus dari cloud:', err));
 }
 
 // ========================================
@@ -4503,13 +4557,21 @@ async function saveEditKas(id) {
 async function deleteKas(id) {
   const item = mockKasHarian.find(k => k.id === id);
   if (!item) return;
-  if (!await CustomConfirm.show(`Hapus data kas "${item.uraian}"?`, { type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger' })) return;
+  if (!await CustomConfirm.show(`Hapus data kas "${item.uraian}"?`, {
+    type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger'
+  })) return;
   
-  await CashflowAPI.delete(id);
+  DeletedRecords.mark('cashflow', id); 
+  
+  // ✅ UPDATE LOKAL & UI SECARA INSTAN
   mockKasHarian = mockKasHarian.filter(k => k.id !== id);
-  Notification.success('Data kas berhasil dihapus', { duration: 2500 });
+  showCartFeedback(`✅ Data kas "${item.uraian}" berhasil dihapus`);
   if (activeTab === 'kas') switchTab('kas');
-  if (activeTab === 'stok') refreshStokView();
+  
+  // ✅ SYNC KE CLOUD DI BACKGROUND
+  if (typeof CashflowAPI !== 'undefined' && CashflowAPI.delete) {
+    CashflowAPI.delete(id).catch(err => console.warn('Gagal hapus kas dari cloud:', err));
+  }
 }
 
 // ========================================
@@ -4583,18 +4645,22 @@ async function deleteRekap(id, type) {
   const uraian = type === 'in' ? item.uraianIn : item.uraianOut;
   if (!await CustomConfirm.show(`Hapus data rekap "${uraian}"?`, { type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger' })) return;
   
+  DeletedRecords.mark('rekap', id); 
+  
+  // ✅ UPDATE LOKAL SECARA INSTAN
   if (type === 'in') { item.blnIn = ''; item.uraianIn = ''; item.jmlIn = ''; }
   else { item.blnOut = ''; item.uraianOut = ''; item.jmlOut = ''; }
   
+  showCartFeedback('✅ Data rekap berhasil dihapus');
+  if (activeTab === 'rekap') switchTab('rekap');
+  
+  // ✅ SYNC KE CLOUD DI BACKGROUND
   if (!item.blnIn && !item.blnOut) {
-    await RekapAPI.delete(id);
+    RekapAPI.delete(id).catch(err => console.warn('Gagal hapus dari cloud:', err));
     mockRekap = mockRekap.filter(r => r.id !== id);
   } else {
-    await RekapAPI.update(item);
+    RekapAPI.update(item).catch(err => console.warn('Gagal update cloud:', err));
   }
-  
-  Notification.success('Data rekap berhasil dihapus', { duration: 2500 });
-  if (activeTab === 'rekap') switchTab('rekap');
 }
 
 function renderTabStok() {
@@ -5007,23 +5073,6 @@ function setupKasAksiListeners() {
   });
 }
 
-async function deleteKas(id) {
-  const item = mockKasHarian.find(k => k.id === id);
-  if (!item) return;
-
-  if (!await CustomConfirm.show(`Hapus data kas "${item.uraian}"?`, {
-    type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger'
-  })) return;
-
-  mockKasHarian = mockKasHarian.filter(k => k.id !== id);
-  if (typeof CashflowAPI !== 'undefined' && CashflowAPI.delete) {
-    CashflowAPI.delete(id).catch(err => console.warn('Gagal hapus kas dari cloud:', err));
-  }
-
-  Notification.success(`Data kas "${item.uraian}" berhasil dihapus`, { duration: 2500 });
-  if (activeTab === 'kas') switchTab('kas');
-}
-
 // --- Kartu Stok ---
 function setupStokAksiListeners() {
   document.querySelectorAll('[data-edit-stok]').forEach(btn => {
@@ -5047,19 +5096,22 @@ async function deleteStok(sourceId, sourceType) {
   if (!await CustomConfirm.show(`Hapus transaksi ini? Data stok akan diperbarui otomatis.`, {
     type: 'danger', confirmText: 'Hapus', cancelText: 'Batal', confirmClass: 'btn-danger'
   })) return;
-
+  
+  // ✅ UPDATE LOKAL & UI SECARA INSTAN
   if (sourceType === 'penjualan') {
+    DeletedRecords.mark('sales', sourceId); 
     mockPenjualan = mockPenjualan.filter(p => p.id !== sourceId);
     if (typeof SalesAPI !== 'undefined' && SalesAPI.delete) SalesAPI.delete(sourceId).catch(err => console.warn(err));
   } else if (sourceType === 'pembelian') {
+    DeletedRecords.mark('cashflow', sourceId); 
     mockKasHarian = mockKasHarian.filter(k => k.id !== sourceId);
     if (typeof CashflowAPI !== 'undefined' && CashflowAPI.delete) CashflowAPI.delete(sourceId).catch(err => console.warn(err));
   } else if (sourceType === 'master') {
     Notification.warning('Stok awal dari Master Data tidak bisa dihapus dari sini. Silakan edit di Master Data.', { duration: 4000 });
     return;
   }
-
-  Notification.success('Transaksi berhasil dihapus. Stok diperbarui.', { duration: 2500 });
+  
+  showCartFeedback('✅ Transaksi berhasil dihapus. Stok diperbarui.');
   if (activeTab === 'stok') refreshStokView();
 }
 
@@ -5105,50 +5157,50 @@ function startBackgroundSync() {
 }
 
 async function silentSyncFromCloud() {
-    try {
-        const [products, sales, cashflow, rekap] = await Promise.all([
-            ProductAPI.getAll(),
-            SalesAPI.getAll(),
-            CashflowAPI.getAll(),
-            RekapAPI.getAll()
-        ]);
-        
-        let hasChanges = false;
-        
-        // ✅ PERBAIKAN: Gunakan String() agar perbandingan tidak error karena beda tipe data (Number vs String)
-        const checkChange = (localArr, cloudArr) => {
-            if (localArr.length !== cloudArr.length) return true;
-            for (let i = 0; i < localArr.length; i++) {
-                if (String(localArr[i].id) !== String(cloudArr[i].id)) return true;
-            }
-            return false;
-        };
+  try {
+    // ✅ UBAH: Gunakan let agar array bisa di-filter
+    let [products, sales, cashflow, rekap] = await Promise.all([
+      ProductAPI.getAll(),
+      SalesAPI.getAll(),
+      CashflowAPI.getAll(),
+      RekapAPI.getAll()
+    ]);
+    
+    // ✅ FILTER: Buang data yang sudah dihapus secara lokal (Tombstone)
+    products = DeletedRecords.filter('products', products);
+    sales = DeletedRecords.filter('sales', sales);
+    cashflow = DeletedRecords.filter('cashflow', cashflow);
+    rekap = DeletedRecords.filter('rekap', rekap);
 
-        if (checkChange(mockProducts, products)) { mockProducts = products; hasChanges = true; }
-        if (checkChange(mockPenjualan, sales)) { mockPenjualan = sales; hasChanges = true; }
-        if (checkChange(mockKasHarian, cashflow)) { mockKasHarian = cashflow; hasChanges = true; }
-        if (checkChange(mockRekap, rekap)) { mockRekap = rekap; hasChanges = true; }
-        
-        if (hasChanges) {
-            const isModalOpen = document.querySelector(
-                '.md-modal-overlay.active, ' +
-                '.login-overlay.active, ' +
-                '.settings-modal-overlay.active, ' +
-                '.profile-modal-overlay.active, ' +
-                '#posPageContainer.active, ' +
-                '.custom-confirm-overlay.show, ' +
-                '.qty-modal.active, ' +
-                '.camera-modal-overlay'
-            );
-            
-            if (!isModalOpen && activeTab) {
-                switchTab(activeTab);
-            }
-        }
-        
-    } catch (err) {
-        console.warn('Background sync skipped:', err.message);
+    let hasChanges = false;
+    
+    // ✅ PERBAIKAN: Gunakan String() agar perbandingan tidak error karena beda tipe data
+    const checkChange = (localArr, cloudArr) => {
+      if (localArr.length !== cloudArr.length) return true;
+      for (let i = 0; i < localArr.length; i++) {
+        if (String(localArr[i].id) !== String(cloudArr[i].id)) return true;
+      }
+      return false;
+    };
+
+    if (checkChange(mockProducts, products)) { mockProducts = products; hasChanges = true; }
+    if (checkChange(mockPenjualan, sales)) { mockPenjualan = sales; hasChanges = true; }
+    if (checkChange(mockKasHarian, cashflow)) { mockKasHarian = cashflow; hasChanges = true; }
+    if (checkChange(mockRekap, rekap)) { mockRekap = rekap; hasChanges = true; }
+
+    if (hasChanges) {
+      const isModalOpen = document.querySelector(
+        '.md-modal-overlay.active, .login-overlay.active, .settings-modal-overlay.active, ' +
+        '.profile-modal-overlay.active, #posPageContainer.active, .custom-confirm-overlay.show, ' +
+        '.qty-modal.active, .camera-modal-overlay'
+      );
+      if (!isModalOpen && activeTab) {
+        switchTab(activeTab);
+      }
     }
+  } catch (err) {
+    console.warn('Background sync skipped:', err.message);
+  }
 }
 
 // ========================================
