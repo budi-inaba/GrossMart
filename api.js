@@ -2,7 +2,7 @@
 // API CONFIGURATION
 // ========================================
 const API_CONFIG = {
-  BASE_URL: 'https://script.google.com/macros/s/AKfycbzj-fZBfyg2ArkvPUlVzCUXSILLJBImc_LoMDbGma6ji54kX7BH75pE0jqWsCA80Mc/exec',
+  BASE_URL: 'https://script.google.com/macros/s/AKfycby1kzrzxjxyipTNlRcm8V-ORSQGTfAXGVY-hIaaWYL9Rk5vV2iQ2-Z-lzlko1BJgQ/exec',
   API_KEY: 'GrossMart_RPTRA Kenanga_2026',
   TIMEOUT: 20000,
 };
